@@ -1,0 +1,15 @@
+{
+  "Likelihood of correct answer": 0.7459194095204975,
+  "Total time": 49.56663250923157,
+  "Middle time": 46.53915500640869,
+  "Inference time": 3.027477502822876,
+  "Total cost": 0.09409500000000005,
+  "Middle cost": 0.08940500000000005,
+  "Total API": 43,
+  "Middle API": 42,
+  "probs": [
+    0.25408059047950254,
+    0.7459194095204975
+  ],
+  "Correctness": true
+}

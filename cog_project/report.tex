@@ -1,0 +1,681 @@
+% ACL 2026 format — download acl.sty from https://github.com/acl-org/acl-style-files
+\documentclass[11pt]{article}
+\usepackage{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{xcolor}
+
+\title{Level-Dependent Recoverability of Perspective Signals\\
+in Theory-of-Mind Vignettes}
+
+\author{Tengyang Deng \\
+  Department of Cognitive Science \\
+  Johns Hopkins University \\
+  \texttt{shadownb6@gmail.com}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+I investigate whether LLM-based inference systems can recover
+perspective information from Theory-of-Mind (ToM) vignettes when
+surface signals are removed step by step.
+I use AutoToM---a framework that automates Bayesian inverse planning
+(BIP) for ToM inference---as the evaluation system, and employ a
+3$\times$3 factorial design crossing Fork Signal level
+(Explicit / Implicit / Absent) with Perspective-Aware World Model
+(PAWM) recovery mechanism (off / semantic-v1 / structural-v2).
+I run AutoToM on 49 BigToM backward-belief false-belief vignettes
+per condition.
+The main result is that recoverability depends on the level of
+detection: semantic or structural.
+A semantic detector (PAWM v1, one extra LLM call) gets 91.8\% on
+Absent vignettes---the highest of all nine conditions---showing that
+perspective gaps can still be inferred from story logic alone.
+A structural detector (PAWM v2, zero extra LLM calls) gets only
+75.5\%, which is close to the 73.5\% baseline.
+This shows that structural signal is truly absent in passive-voice
+vignettes.
+I also find that surface form raises baseline accuracy on its own
+(Implicit 85.7\% vs.\ Explicit 77.6\% with no correction).
+This raises the question of whether benchmark scores reflect real
+ToM reasoning or just sensitivity to surface patterns.
+\end{abstract}
+
+%% ─────────────────────────────────────────────
+\section{Introduction}
+\label{sec:intro}
+
+Theory of Mind (ToM) is the ability to attribute mental states to
+others, and also a cornerstone of human social cognition.
+Recent work shows that large language models (LLMs) can achieve high
+accuracy on standard ToM benchmarks \citep{bigtom2023}.
+This has raised debate about whether LLMs are doing real mentalizing
+or just picking up on surface patterns \citep{ullman2023, hu2025}.
+
+One key line of evidence comes from perturbation studies.
+When researchers change the text of ToM vignettes but keep the
+false-belief logic the same, LLM accuracy drops a lot
+\citep{ullman2023, shapira2024, scalpel2024}.
+But these studies leave a gap.
+Lower accuracy after a change can come from two very different places:
+\begin{itemize}
+  \item \textbf{Detection failure}: the perspective signal has been
+    removed; no system can get it back from the stimulus alone.
+  \item \textbf{Reasoning failure}: the signal is still there, but
+    the inference system does not use it correctly.
+\end{itemize}
+Earlier perturbation studies mix these two up.
+They change the stimulus and measure accuracy, but they do not test
+the recovery mechanism on its own.
+
+\citet{perceptom2024} come closest to a clean split.
+They separate perception inference from belief inference, and label
+whether an agent can see a relevant state.
+But their work annotates existing vignettes.
+It does not build a controlled gradient of signal removal, and it
+does not test whether perspective information can be got back once
+the surface signal is gone.
+
+\subsection{Research Question}
+
+Distinguishing the two failure modes matters for both system design
+and benchmark interpretation.
+If performance drops because the signal is gone (detection failure),
+the fix is a better detector.
+If the signal is present but unused (reasoning failure), the fix is
+a better inference mechanism.
+Current perturbation studies cannot tell these apart.
+
+So, my research question is: \textit{when fork signals in ToM
+vignettes are removed step by step, does the failure mode depend on
+the level at which perspective information is detected---structural
+or semantic?}
+This breaks into three sub-questions.
+\textbf{Q1}: Does accuracy drop step by step as fork signal goes from
+Explicit to Implicit to Absent?
+\textbf{Q2}: Can a semantic detector (PAWM v1) make up for the missing
+signal, even when all surface fork signals are gone?
+\textbf{Q3}: Does a structural detector (PAWM v2) fail when no
+structural signal is left, showing detection failure at that level?
+
+The controlled experiment is built with three parts:
+\begin{enumerate}
+  \item A \textbf{stimulus corpus} of 49 vignettes at three Fork
+    Signal levels---\textit{Explicit} (original word markers),
+    \textit{Implicit} (temporal structure only), and
+    \textit{Absent} (passive voice, no agent-absence information)---
+    with story content held constant across all three levels.
+  \item Two \textbf{PAWM recovery mechanisms} that work at different
+    levels: PAWM v1 (semantic, one extra LLM call reading full text)
+    and PAWM v2 (structural, zero LLM calls reading only extracted
+    variables).
+  \item A \textbf{3$\times$3 factorial evaluation} using AutoToM
+    \citep{autotom2025} on the BigToM backward-belief false-belief
+    task \citep{bigtom2023}.
+\end{enumerate}
+
+The main result is that recoverability depends on the level.
+Perspective information survives at the semantic level (PAWM v1
+reaches 91.8\% on Absent) but cannot be got back at the structural
+level (PAWM v2 stays at 75.5\%, close to the 73.5\% baseline).
+This directly separates detection failure from reasoning failure:
+in Absent vignettes, the structural detector does nothing---confirming
+the signal is truly absent---while the semantic detector gets it back
+from story logic.
+
+%% ─────────────────────────────────────────────
+\section{Background}
+\label{sec:background}
+
+\subsection{Theory of Mind in LLMs}
+
+The false-belief task \citep{wimmer1983} is the standard lab measure
+of ToM.
+In this task, a focal agent holds a false belief because they were not
+there when a state change happened.
+Passing this task requires reasoning about what the agent knows---not
+just about what is true.
+
+Standard LLM benchmarks such as BigToM \citep{bigtom2023} put this
+logic into narrative vignettes.
+LLMs get above-chance scores on most.
+But recent work \citep{ullman2023, hu2025} argues this partly reflects
+surface patterns: models learn which phrases go with false-belief
+answers rather than tracking who knows what.
+
+\subsection{Stimulus Perturbation Studies}
+
+\citet{ullman2023} showed that small text changes---like swapping the
+container name or the action verb---drop LLM accuracy a lot, even when
+the false-belief logic stays the same.
+\citet{shapira2024} tested surface features across 1,000 vignettes and
+found that ``Clever Hans'' effects account for a large part of the
+observed scores.
+\citet{scalpel2024} went further to find which specific text cues drive
+the differences.
+
+But none of these studies built a controlled gradient of
+perspective-relevant signal removal, or tested whether a recovery
+mechanism can undo the change.
+They show that LLM ToM is sensitive to the stimulus, but leave open
+where and why recovery breaks down.
+
+\subsection{Decomposing Perception and Belief}
+
+\citet{perceptom2024} propose that ToM inference breaks into two steps:
+first finding out what an agent sees, then finding out what the agent
+believes given what they saw.
+Their PercepToM benchmark labels each vignette with explicit perception
+information.
+They find that LLMs often fail the perception step.
+This work adds to PercepToM by building a controlled stimulus gradient.
+Instead of labeling existing data, I remove perception-relevant cues
+step by step and test whether they can be got back.
+
+\subsection{Stimulus Computability}
+
+\citet{frank2026} argue that LLMs are ``stimulus computable''---their
+output is fully set by the input text---but note that a changed
+stimulus will change behavior.
+This idea predicts that any perspective-relevant information still in
+the story text should be recoverable by a capable LLM.
+But information that is fully gone from the stimulus---even at the
+semantic level---cannot be got back by any downstream computation.
+This study tests that boundary: I remove perspective information at
+different stimulus levels and test whether recovery works at the
+matching abstraction level.
+
+\subsection{AutoToM}
+
+AutoToM \citep{autotom2025} is a Bayesian inverse planning (BIP)
+system for ToM inference.
+It reads a story and builds structured time-step variables---State,
+Observation, Action, Belief---then estimates the belief posterior by
+computing likelihoods under each option.
+AutoToM gets 86.92\% on BigToM overall.
+But on the backward-belief false-belief (bbfb) subtask, it marks all
+State variables as globally observed.
+It does not model per-agent information gaps.
+The 48 bbfb failures (out of 200 total) come from this: the model
+gives equal probability to both belief options because it treats the
+current state as visible to the focal agent.
+This makes AutoToM a good test bed.
+Its bbfb failures come from a known gap---missing per-agent
+observability---which PAWM is designed to fix.
+
+%% ─────────────────────────────────────────────
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Vignette Corpus Construction}
+
+\subsubsection{Source Selection}
+BigToM \citep{bigtom2023} has 200 backward-belief false-belief
+vignettes.
+In each one, a focal agent holds a false belief because they were not
+there during a state change.
+I found the 64 vignettes with explicit fork signal markers
+(\textit{while, away, unknowingly, unbeknownst, without}) and took
+the first 50 as the experiment corpus.
+These 50 vignettes cover many settings (grocery stores, offices,
+classrooms) and many types of state change (food swap, object move,
+container swap).
+
+\subsubsection{Three Stimulus Conditions}
+All three conditions use the same 50 vignettes.
+Story content, characters, objects, and locations stay the same.
+Only the surface form of the fork signal changes.
+
+\textbf{Explicit.}
+The original BigToM vignette with its natural fork markers.
+Example: ``\ldots swaps the milk \textit{while Noor is attending to}
+another task.''
+
+\textbf{Implicit.}
+GPT-4o rewrites that remove all explicit fork signal words
+(\textit{while, away, unknowingly}, etc.)\ but keep the
+\textit{temporal structure}: the focal agent leaves for a neutral
+reason, the state change happens, and the agent comes back.
+Example: ``Noor stepped away to check on something. A coworker
+replaced the oat milk. Noor returned.''
+The rewrite prompt blocks agent-absence words and requires departure
+and return markers.
+
+\textbf{Absent.}
+GPT-4o rewrites that remove all information about the focal agent
+being away, including who caused the state change.
+The state change is written in passive voice as a bare fact.
+Example: ``The oat milk in the pitcher was replaced with almond milk.''
+There is no mention of who caused the change or where the focal agent
+was.
+
+\paragraph{Quality check.}
+All 50 vignettes per condition were checked by an automatic keyword
+tool.
+For Implicit: no explicit fork words, presence of temporal separation
+markers (\textit{stepped away, returned, headed to}).
+For Absent: no agent-absence words, passive voice for the state change.
+26 entries needed manual fixes via a targeted fix script.
+Final vignettes were checked by hand for edge cases.
+The corpus is released as \texttt{vignettes\_final.json}
+(50 entries $\times$ 3 conditions).
+
+\paragraph{Final N.}
+One vignette was skipped by AutoToM across all conditions due to a
+parsing error, giving $N = 49$ per condition.
+
+\subsection{PAWM: Perspective-Aware World Model}
+
+PAWM is a preprocessing step that runs between AutoToM's Information
+Extraction step (which builds the time-step variables) and its BIP
+Reasoning step (which computes belief posteriors).
+Two versions were built, each working at a different level.
+
+\subsubsection{PAWM v1: Semantic Detection (1 LLM call)}
+v1 reads the \textit{full story text} together with the extracted
+State variable.
+It asks an LLM (GPT-4o) whether the focal agent was away during the
+state change and, if so, what state they last saw.
+The prompt returns a binary fork flag and $s_\text{fork}$---the state
+value as the agent last knew it.
+If a fork is found, v1 replaces the State possible values in
+\texttt{time\_variables} with $s_\text{fork}$, fixing the input to BIP.
+\textbf{Key point}: because v1 reads full story text, it can infer
+perspective gaps from story logic (character goals, event plausibility)
+even when all explicit and structural surface signals are gone.
+
+\subsubsection{PAWM v2: Structural Detection (0 LLM calls)}
+v2 reads only the \texttt{Observation} and \texttt{Action} variables
+already extracted by AutoToM---it never reads the story text.
+It runs a deterministic POMDP last-observation belief update:
+\begin{align}
+b_t &= s_t \quad \text{if agent is present (Observation informative)} \\
+b_t &= b_{t-1} \quad \text{if agent is absent (Observation missing)}
+\end{align}
+\textbf{Key point}: v2 uses only structural signals in the extracted
+variables.
+In Absent vignettes, the passive-voice story gives no structural sign
+of the agent being away.
+AutoToM's parser marks Observation as informative.
+So v2 does nothing---it applies no fix.
+
+\subsection{Experimental Setup}
+
+\textbf{Design}: 3 (Fork Signal: Explicit / Implicit / Absent)
+$\times$ 3 (PAWM: off / v1 / v2), fully crossed.
+
+\textbf{System}: AutoToM with GPT-4o backbone,
+\texttt{--back\_inference}, \texttt{--reduce\_hypotheses},
+\texttt{--seed 42} settings.
+Each PAWM condition used a different \texttt{episode\_name} suffix to
+stop cache overlap across conditions.
+
+\textbf{Metric}: binary accuracy per vignette (correct belief choice
+selected from two options).
+
+\subsection{Predicted Outcomes}
+
+The three sub-questions give distinct predictions.
+
+\subsubsection{Q1: Manipulation Check}
+I predict that accuracy in the PAWM-off column drops step by step as
+fork signal gets weaker: Explicit $>$ Implicit $>$ Absent.
+This is a basic check: if removing the surface signal does not lower
+baseline accuracy, the stimulus change has no effect, and Q2 and Q3
+cannot be read.
+
+\subsubsection{Q2: Semantic Level}
+Two outcomes are possible.
+If Absent vignettes cause detection failure at the semantic level---
+the fork signal is removed so fully that even full story text has no
+usable cue---then PAWM v1 has nothing to detect:
+Absent-v1 $\approx$ Absent-off.
+If the perspective gap is still readable from story logic (character
+goals, event plausibility), PAWM v1's LLM call should work:
+Absent-v1 $>$ Absent-off.
+
+\subsubsection{Q3: Structural Level}
+PAWM v2 reads only extracted structural variables and never sees the
+story text.
+Since passive-voice vignettes leave no structural sign of agent absence,
+I predict v2 does nothing on all Absent vignettes:
+Absent-v2 $\approx$ Absent-off.
+This would show structural detection failure.
+
+\subsubsection{Joint Reading for the Main RQ}
+If Q2 shows semantic recovery (Absent-v1 $\gg$ Absent-off), this
+means perspective information is still present at the semantic level
+even after all surface signals are removed.
+If Q3 shows structural failure (Absent-v2 $\approx$ Absent-off), this
+means structural detection finds no signal and returns a no-op.
+Together, these two results point to one conclusion: the information
+exists but the structural level cannot see it.
+The failure is therefore structural detection failure---not an absence
+of information.
+This is what it means for the failure mode to depend on the level, and
+it directly answers the main research question.
+
+%% ─────────────────────────────────────────────
+\section{Results}
+\label{sec:results}
+
+\subsection{Main Results}
+
+Table~\ref{tab:main} shows accuracy across all nine conditions.
+As a sanity check: Explicit PAWM-off (77.6\%) matches the known
+AutoToM BigToM bbfb baseline (76.0\%) \citep{autotom2025}.
+
+Before listing each finding, I note my original prediction for the
+Absent condition: if removing fork signals to passive-voice bare facts
+causes detection failure, PAWM should do nothing, and so
+PAWM-on $\leq$ PAWM-off on Absent.
+This prediction was wrong: Absent PAWM v1 (91.8\%) is the
+highest of all nine cells, not the lowest.
+The results need a more careful reading, given in Findings 1--3 below.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Fork Signal} & \textbf{PAWM off} & \textbf{PAWM v1} & \textbf{PAWM v2} \\
+\midrule
+Explicit & 77.6\% & 85.7\% & 75.5\% \\
+         & (38/49) & (42/49) & (37/49) \\
+\addlinespace
+Implicit & 85.7\% & 83.7\% & 83.7\% \\
+         & (42/49) & (41/49) & (41/49) \\
+\addlinespace
+Absent   & 73.5\% & \textbf{91.8\%} & 75.5\% \\
+         & (36/49) & (45/49) & (37/49) \\
+\bottomrule
+\end{tabular}
+\caption{Accuracy across all nine conditions ($N = 49$).
+PAWM v1: semantic LLM-based detector (1 extra LLM call).
+PAWM v2: structural POMDP detector (0 LLM calls).
+Bold: highest across all conditions.}
+\label{tab:main}
+\end{table}
+
+\subsection{Finding 1: Semantic-Level Recovery}
+
+PAWM v1 gets 91.8\% on Absent vignettes.
+This is $+18.3$ percentage points above the 73.5\% PAWM-off baseline
+for the same condition.
+It is also the highest score across all nine conditions, above
+Explicit-v1 (85.7\%) and Implicit-off (85.7\%).
+This shows that perspective information is still there at the
+semantic level, even when all word markers and temporal-structure
+signals are gone.
+Given full story text, the LLM can figure out from the story logic
+(agent goals, event plausibility, causal structure) that the focal
+agent was away during the state change, and rebuild their last-known
+state.
+
+\subsection{Finding 2: Structural-Level Non-Recoverability}
+
+PAWM v2 gets 75.5\% on Absent vignettes.
+This is only $+2.0$ pp above the 73.5\% baseline---well within noise.
+Checking v2 logs confirms that v2 did nothing on all 49 Absent
+vignettes: the structural signal (agent-absence markers in extracted
+Observation variables) is truly gone.
+The small 2.0 pp gap between Absent-v2 (75.5\%) and Absent-off
+(73.5\%) comes from AutoToM's information extraction being re-run
+under a different \texttt{episode\_name} suffix for the v2 condition,
+which caused one vignette of API-level non-determinism.
+The actual behavior is the same as PAWM-off.
+
+This is very different from Explicit-v2 (75.5\%, $-2.1$ pp vs.\
+Explicit-off at 77.6\%) and Implicit-v2 (83.7\%, same as Implicit-off).
+For Explicit and Implicit, v2 activates---it finds agent-absence signal
+in the structured variables and attempts the belief fix.
+So the flat result on Absent is a true structural-absence finding---not
+a general failure of v2.
+
+\subsection{Finding 3: Q1 Answered in the Negative---Surface Form
+Affects Baseline on Its Own}
+
+Q1 asked whether accuracy drops step by step as fork signal goes
+Explicit $\to$ Implicit $\to$ Absent.
+The PAWM-off column answers this directly: 77.6\% $\to$ 85.7\%
+$\to$ 73.5\%.
+Accuracy does \textit{not} drop step by step---Implicit gets the
+\textit{highest} baseline of the three, even though it has weaker
+word markers than Explicit.
+
+Implicit PAWM-off (85.7\%) is 8.1 pp above Explicit PAWM-off
+(77.6\%), with no perspective fix at all.
+This is not expected.
+Both conditions have the same false-belief logic, just expressed
+differently.
+The higher baseline accuracy suggests that temporal-separation
+structure (agent leaves $\to$ state changes $\to$ agent comes back,
+in plain time-order clauses) actually helps AutoToM's baseline parser
+more than explicit markers like \textit{while} or \textit{unknowingly}.
+One possible reason: explicit markers like \textit{while X was away}
+may create parsing or coreference problems that plain sequential
+narration avoids.
+
+This surface-form effect fits the ``Clever Hans'' idea
+\citep{shapira2024}: AutoToM's baseline pipeline may be partly
+sensitive to surface story structure rather than the perspective logic
+underneath.
+
+\subsection{Additional Observation: Semantic Fix Can Hurt When Signal
+Is Already Enough}
+
+Outside Q1--Q3, one more pattern shows up.
+PAWM v1 on Implicit (83.7\%) is $-2.0$ pp below Implicit-off (85.7\%).
+When the vignette already has enough temporal-separation cues for
+AutoToM's baseline to work (as shown in Finding 3), PAWM v1's extra
+LLM call adds a little noise.
+It may label some vignettes as fork-containing when they are not, or
+slightly lower $s_\text{fork}$ accuracy.
+This means semantic recovery gives the biggest gain exactly when signal
+is most gone (Absent), and it is mildly harmful when signal is already
+enough.
+
+%% ─────────────────────────────────────────────
+\section{Discussion}
+\label{sec:discussion}
+
+I ran a 3$\times$3 experiment crossing Fork Signal level
+(Explicit / Implicit / Absent) with PAWM recovery mechanism
+(off / v1 / v2) on 49 BigToM bbfb vignettes.
+The main result: PAWM v1 gets 91.8\% on Absent vignettes---the highest
+of all nine conditions.
+PAWM v2 on the same condition gets 75.5\%, which is close to the
+73.5\% baseline.
+A surprise baseline effect (Implicit-off 85.7\% $>$ Explicit-off
+77.6\%) also shows that surface form affects AutoToM's pipeline on
+its own.
+I discuss these three findings below.
+
+\subsection{Level-Dependent Recoverability}
+
+My original prediction was that Absent vignettes would cause detection
+failure: PAWM would do nothing, and PAWM-on would match PAWM-off.
+This was wrong for PAWM v1 (91.8\% on Absent, $+18.3$ pp).
+The real picture is more interesting---and cleaner.
+Fork detection is not about words: PAWM v1's LLM figures out
+perspective gaps from story logic, with no surface markers.
+The failure mode in Absent is not detection failure at the semantic
+level.
+It is \textit{structural} detection failure, confirmed by PAWM v2's
+no-op result (75.5\% $\approx$ 73.5\% baseline).
+
+Why does Absent-v1 exceed even Explicit-v1 (85.7\%)?
+One possible explanation is that passive-voice stories, which strip
+all agent-presence information, give PAWM v1 a cleaner inference
+target.
+Explicit and Implicit vignettes contain richer temporal structure that
+can introduce noise into v1's fork detection (see \S4.5).
+This remains a hypothesis; a controlled test would require vignettes
+that vary surface complexity while holding false-belief logic constant.
+
+The results show a clear split: perspective information that can be
+found at the \textit{semantic} level cannot be found at the
+\textit{structural} level when the stimulus has no structural sign.
+This maps onto a distinction in cognitive science between
+\textit{what information a stimulus carries} (semantic content) and
+\textit{how that information is encoded structurally} (formal signal).
+
+PAWM v1's success on Absent vignettes suggests that LLMs can do a
+kind of pragmatic inference: even without clear cues, they rebuild
+plausible event sequences from story logic.
+PAWM v2's failure on the same vignettes shows the flip side: a
+rule-based system cannot get back information that was never put into
+the representation it reads.
+
+\subsection{Implications for Stimulus Computability}
+
+\citet{frank2026} argue that LLMs are ``stimulus computable''---their
+behavior is set by the input text.
+The results here give a more specific picture of how stimulus
+properties move through a structured inference pipeline.
+Perspective information still in the story's semantic content (story
+logic, event plausibility) can be got back by a semantic-level LLM
+call.
+This fits the stimulus-computability idea.
+But perspective information removed from both the word surface
+\textit{and} the temporal structure is truly gone from the stimulus.
+No computation can get it back from the structural representation alone.
+
+This points to a narrower version of the stimulus-computability claim:
+what can be computed depends not just on what the stimulus carries in
+principle, but on which representation the downstream system reads.
+A structural system is limited to what is structurally encoded.
+A semantic system can draw on richer implicit content.
+
+\subsection{Benchmark Validity Concern}
+
+The $+8.1$ pp gap between Implicit-off and Explicit-off (both with
+no perspective fix) is a concern for BigToM bbfb.
+If explicit fork markers like \textit{while X was away} actually
+\textit{hurt} AutoToM's baseline parser, then BigToM scores may be
+lower than what the pipeline could do on the raw false-belief logic.
+Gains credited to perspective correction may partly come from fixing
+parser noise rather than real perspective gaps.
+This points to AutoToM's information extraction step as the real
+performance bottleneck.
+It is not PAWM's detection that limits accuracy on Explicit vignettes.
+It is the parser's sensitivity to how fork signals are expressed in
+natural language.
+Future work should separate perspective correction effects from
+surface-form effects by keeping these factors apart in benchmark design.
+
+\subsection{System Design Implications}
+
+The results show a clear trade-off for ToM-capable system design.
+Semantic recovery (PAWM v1) is strong: it gets 91.8\% even on maximally
+degraded stimuli.
+But it needs one extra LLM call per vignette, which adds time and cost.
+Structural recovery (PAWM v2) is free: it uses only already-extracted
+variables.
+But it gives no benefit when structural signal is absent.
+Its effect is $-2.1$ pp on Explicit and 0 pp on Implicit.
+
+For settings where stimuli reliably have structural perspective
+signals---such as structured knowledge bases or template-based
+scenarios---PAWM v2 may be the better choice.
+For free-text input (news articles, social media, conversation
+transcripts) where structural signals are not reliable, PAWM v1's
+semantic recovery is needed.
+
+\subsection{Future Directions}
+
+Several next steps follow from these results.
+First, the level-dependent recoverability result should be tested on
+other ToM benchmarks (FANToM, ToMi, HI-ToM) and other subtask types
+to see if it holds beyond BigToM bbfb.
+Second, the semantic-vs-structural split should be tested with other
+backbone models---especially smaller or open-weight models---to see
+whether semantic recovery needs GPT-4o-level ability or can be done
+more broadly.
+Third, the surface-form effect in Finding 3 needs its own study.
+Future work should keep word markers and temporal structure apart in
+benchmark design, so that perspective correction gains can be cleanly
+credited.
+Finally, it would help to compare PAWM v1's fork detection accuracy
+against human judgments on the same vignettes, to check how well the
+LLM's pragmatic inference matches the ground truth.
+
+%% ─────────────────────────────────────────────
+\section{Conclusion}
+\label{sec:conclusion}
+
+I have shown that the recoverability of perspective information from
+ToM vignettes depends on the level.
+Semantic-level recovery via one extra LLM call (PAWM v1) brings
+accuracy back to 91.8\% even when all surface perspective signals are
+gone.
+This shows that perspective gaps can still be figured out from story
+logic.
+Structural-level recovery via a deterministic POMDP update (PAWM v2)
+fails fully when no structural signal is there.
+Its score stays close to the baseline.
+
+This split gives a concrete answer to the question raised by
+perturbation studies: lower ToM accuracy after signal removal is at
+least partly due to detection failure at the structural level---not
+just reasoning failure.
+It also raises a concern for benchmarks: surface form affects
+AutoToM's baseline accuracy on its own.
+This means published BigToM results may partly reflect surface
+sensitivity rather than real ToM reasoning capacity.
+
+Together, these findings point to two next steps:
+(a) testing perspective recovery across more benchmarks and model
+types, and
+(b) separating surface-form effects from real ToM reasoning capacity
+in standard evaluation.
+
+%% ─────────────────────────────────────────────
+\section*{Limitations}
+
+Several limitations constrain the scope of these findings.
+First, the corpus is restricted to 49 vignettes from the BigToM
+backward-belief false-belief subtask.
+Whether the results hold for other benchmarks (FANToM, ToMi, HI-ToM)
+and other subtask types is not known.
+Second, all experiments use GPT-4o as the backbone model.
+Results may differ with smaller or instruction-tuned models.
+Third, the $N{=}49$ corpus limits statistical power.
+Differences of 2--3 percentage points (1--2 vignettes) should not be
+over-read.
+Finally, the Absent rewriting procedure cannot guarantee that
+passive-voice rewrites are equally natural to the original vignettes.
+Differences in story fluency may contribute on their own to the
+accuracy differences observed.
+
+%% ─────────────────────────────────────────────
+\section*{Acknowledgments}
+
+The author thanks Prof.\ Hu for guidance throughout this project, and
+the AutoToM team for releasing their codebase.
+
+%% ─────────────────────────────────────────────
+\bibliographystyle{acl_natbib}
+\bibliography{references}
+
+%% ─────────────────────────────────────────────
+\appendix
+
+\section{AI Disclosure}
+
+GPT-4o was used as the backbone model for all AutoToM inference runs,
+PAWM v1 fork detection, and vignette rewriting (experimental materials,
+not writing assistance); Claude was used to assist with \LaTeX{}
+typesetting and code debugging, with all scientific content and
+interpretations being the author's own.
+
+\end{document}

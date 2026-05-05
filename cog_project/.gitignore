@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+Open_ai_key.txt
+results/node_results/
+results/nested_results/
+results/var/
+results/probs/
+results/middle/
+results/parsed_result/
+cache/
+*.zip
+*.pptx
+*.pdf
+*.docx
